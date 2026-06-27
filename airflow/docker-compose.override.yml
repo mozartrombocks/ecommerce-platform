@@ -1,0 +1,13 @@
+services:
+  scheduler:
+    volumes:
+      - ../dbt/ecommerce:/usr/local/airflow/include/dbt_ecommerce
+      - ../consumer:/usr/local/airflow/include/consumer
+  triggerer:
+    volumes:
+      - ../dbt/ecommerce:/usr/local/airflow/include/dbt_ecommerce
+      - ../consumer:/usr/local/airflow/include/consumer
+  dag-processor:
+    volumes:
+      - ../dbt/ecommerce:/usr/local/airflow/include/dbt_ecommerce
+      - ../consumer:/usr/local/airflow/include/consumer

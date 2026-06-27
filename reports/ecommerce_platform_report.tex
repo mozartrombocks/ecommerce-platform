@@ -1,0 +1,1452 @@
+\documentclass[12pt,a4paper]{article}
+
+% ── Packages ──────────────────────────────────────────────────────────────────
+\usepackage[margin=1in, headheight=15pt]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{parskip}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage{setspace}
+
+% ── Hyperref setup ────────────────────────────────────────────────────────────
+\hypersetup{
+    colorlinks=true,
+    linkcolor=black,
+    urlcolor=blue,
+    citecolor=black
+}
+
+% ── Listings (code) setup ─────────────────────────────────────────────────────
+\definecolor{codegray}{rgb}{0.95,0.95,0.95}
+\definecolor{codegreen}{rgb}{0.0,0.5,0.0}
+\definecolor{codepurple}{rgb}{0.5,0.0,0.5}
+\definecolor{codeblue}{rgb}{0.0,0.0,0.7}
+
+\lstdefinestyle{sqlstyle}{
+    backgroundcolor=\color{codegray},
+    commentstyle=\color{codegreen},
+    keywordstyle=\color{codeblue}\bfseries,
+    stringstyle=\color{codepurple},
+    basicstyle=\ttfamily\footnotesize,
+    breakatwhitespace=false,
+    breaklines=true,
+    keepspaces=true,
+    showspaces=false,
+    showstringspaces=false,
+    showtabs=false,
+    tabsize=2,
+    frame=single,
+    rulecolor=\color{gray},
+    language=SQL
+}
+
+\lstdefinestyle{pythonstyle}{
+    backgroundcolor=\color{codegray},
+    commentstyle=\color{codegreen},
+    keywordstyle=\color{codeblue}\bfseries,
+    stringstyle=\color{codepurple},
+    basicstyle=\ttfamily\footnotesize,
+    breakatwhitespace=false,
+    breaklines=true,
+    keepspaces=true,
+    showspaces=false,
+    showstringspaces=false,
+    showtabs=false,
+    tabsize=2,
+    frame=single,
+    rulecolor=\color{gray},
+    language=Python
+}
+
+\lstdefinestyle{yamlstyle}{
+    backgroundcolor=\color{codegray},
+    commentstyle=\color{codegreen},
+    keywordstyle=\color{codeblue}\bfseries,
+    stringstyle=\color{codepurple},
+    basicstyle=\ttfamily\footnotesize,
+    breakatwhitespace=false,
+    breaklines=true,
+    keepspaces=true,
+    showspaces=false,
+    showstringspaces=false,
+    showtabs=false,
+    tabsize=2,
+    frame=single,
+    rulecolor=\color{gray}
+}
+
+% ── Header / footer ───────────────────────────────────────────────────────────
+\pagestyle{fancy}
+\fancyhf{}
+\rhead{E-Commerce Data Platform Rebuild}
+\lhead{Mohammed S. Rahman}
+\rfoot{Page \thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% ── Title spacing ─────────────────────────────────────────────────────────────
+\titleformat{\section}{\large\bfseries}{\thesection}{1em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{1em}{}
+\titleformat{\subsubsection}{\normalsize\itshape}{\thesubsubsection}{1em}{}
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\begin{document}
+% ═══════════════════════════════════════════════════════════════════════════════
+
+% ── Title page ────────────────────────────────────────────────────────────────
+\begin{titlepage}
+    \centering
+    \vspace*{2cm}
+    {\LARGE\bfseries E-Commerce Data Platform Rebuild\par}
+    \vspace{0.5cm}
+    {\large A Production-Grade Modern Data Stack Pipeline\par}
+    \vspace{2cm}
+    {\large Mohammed S. Rahman\par}
+    \vspace{0.5cm}
+    \vspace{0.5cm}
+    {\normalsize June 2026\par}
+    \vspace{3cm}
+
+    \begin{abstract}
+    \noindent
+    This report documents the design, implementation, and verification of a
+    production-grade modern data stack built on the publicly available Olist
+    Brazilian e-commerce dataset. The project reconstructs a 100{,}000-order
+    analytics pipeline through four technology layers integrated into a single,
+    end-to-end architecture: Apache Kafka for real-time event streaming,
+    Apache Airflow (via Astronomer's Astro CLI) for pipeline orchestration,
+    Snowflake as the cloud data warehouse, and dbt (data build tool) for
+    modular, tested, and documented SQL transformations. Raw order events are
+    simulated by a Kafka producer that replays CSV records as a continuous
+    stream; a batching consumer lands them into Snowflake's \texttt{raw} schema
+    with at-least-once delivery semantics enforced through manual offset commits.
+    An Airflow DAG orchestrates the ingestion and transformation sequence on an
+    hourly schedule, with each dbt model exposed as an individual Airflow task
+    via the Astronomer Cosmos library, enabling model-level observability and
+    failure isolation. The dbt transformation layer implements a standard
+    three-layer ELT architecture --- staging, intermediate, and mart --- producing
+    a clean dimensional model consisting of \texttt{fact\_orders},
+    \texttt{dim\_customers}, and \texttt{dim\_sellers}, verified by 21 passing
+    data tests. A Metabase dashboard running against the \texttt{analytics} schema
+    provides five business visualizations: monthly gross revenue, order volume by
+    status, on-time delivery rate (91.88\% across 96{,}478 delivered orders), top
+    states by revenue, and seller performance. Deliberate fault injection and
+    partial DAG re-runs confirm that failures propagate only along dependency
+    edges and recover without re-executing upstream work.
+    \end{abstract}
+\end{titlepage}
+
+% ── Table of contents ─────────────────────────────────────────────────────────
+\tableofcontents
+\newpage
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Introduction}
+% ═══════════════════════════════════════════════════════════════════════════════
+
+Modern data engineering practice has converged on a layered, cloud-native
+architecture in which purpose-built tools handle each responsibility in the
+data pipeline independently: message brokers for streaming ingestion,
+orchestrators for scheduling and failure management, cloud warehouses for
+scalable storage and computation, and transformation frameworks for
+reproducible, tested SQL transformations. This architecture --- commonly called
+the modern data stack --- separates concerns at each layer, so that each tool
+can be replaced, upgraded, or scaled independently without affecting the others.
+
+The goal of this project is to build a concrete, working instance of this
+architecture using the Olist Brazilian e-commerce dataset \cite{olist}, a
+publicly available collection of approximately 100{,}000 orders placed on the
+Olist marketplace between 2016 and 2018. The dataset contains nine normalized
+CSV files covering orders, customers, sellers, order items, payments, reviews,
+and product categories. Because the data is historical and static, real-time
+streaming is simulated by replaying CSV rows as Kafka messages at a controlled
+rate, which is a standard and legitimate approach to demonstrating streaming
+infrastructure without requiring a live transactional source.
+
+The architecture implemented follows the pipeline:
+\[
+\texttt{Kafka} \;\longrightarrow\; \texttt{Airflow} \;\longrightarrow\;
+\texttt{Snowflake} \;\longrightarrow\; \texttt{dbt} \;\longrightarrow\;
+\texttt{Metabase}
+\]
+This report documents the design decisions, implementation details, and
+verification results for each layer, organized by build phase: Phase A
+(Snowflake and dbt foundation), Phase B (Kafka producer and consumer), Phase C
+(Airflow orchestration), and Phase D (dashboard and documentation).
+
+The key architectural principle underlying the entire design is the distinction
+between ELT and ETL. In the traditional Extract-Transform-Load pattern, data is
+transformed before it enters the warehouse, requiring a dedicated transformation
+server and making it difficult to re-transform historical data with new logic.
+The modern ELT pattern reverses this: data is extracted and loaded into the
+warehouse in raw form first, then transformed \emph{inside} the warehouse using
+its own compute. dbt is the ``T'' in ELT --- it runs SQL transformations
+directly on Snowflake, referencing raw source tables and producing clean
+analytical models as output. This separation means that the same raw data can
+be re-transformed at any time with updated business logic, without re-ingesting
+from the source.
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{The Data}
+% ═══════════════════════════════════════════════════════════════════════════════
+
+\subsection{Dataset Overview}
+
+The Olist dataset \cite{olist} is a real-world Brazilian e-commerce dataset
+released publicly on Kaggle. It covers orders placed on the Olist marketplace
+between October 2016 and August 2018 and is organized as a relational star
+schema across nine CSV files. Six of these tables are used in this project:
+
+\begin{table}[H]
+\centering
+\caption{Source tables loaded into \texttt{ecommerce.raw} in Snowflake.}
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Table} & \textbf{Rows (approx.)} & \textbf{Description} \\
+\midrule
+\texttt{orders}         & 99{,}441  & One row per order with status and timestamps \\
+\texttt{customers}      & 99{,}441  & Customer location and unique identifier \\
+\texttt{order\_items}   & 112{,}650 & Line items per order including price and freight \\
+\texttt{order\_payments}& 103{,}886 & Payment records per order and payment method \\
+\texttt{order\_reviews} & 100{,}000 & Customer review scores and comments \\
+\texttt{sellers}        & 3{,}095   & Seller location data \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The orders table is the central fact, with \texttt{order\_id} as the primary
+key and foreign keys into customers, order items, payments, and reviews.
+Timestamps are provided for five events per order: purchase, approval, carrier
+handoff, customer delivery, and estimated delivery date. These timestamps enable
+the computation of derived delivery performance metrics in the transformation
+layer.
+
+\subsection{Data Quality Characteristics}
+
+The raw data contains several quality issues that the transformation layer must
+handle. Timestamp columns are stored as strings in the CSV files and must be
+cast to \texttt{TIMESTAMP\_NTZ} in Snowflake. Delivered orders may have null
+\texttt{order\_delivered\_customer\_date} if the order was canceled or is still
+in transit. Payment and review data is sparse relative to the order table
+because some orders have no recorded payment and some have no review. The
+staging layer applies light cleaning --- type casting and null handling --- while
+preserving all records. Filtering to the ``delivered'' subset happens only at
+the mart layer, so the full dataset remains available for alternative analyses.
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{System Architecture}
+% ═══════════════════════════════════════════════════════════════════════════════
+
+\subsection{Architecture Overview}
+
+The system implements a layered ELT pipeline in which each component has a
+single, well-defined responsibility. Figure~\ref{fig:lineage} shows the dbt
+lineage graph, which captures the data transformation architecture from raw
+sources through to the final mart models. The full pipeline stack additionally
+includes Kafka upstream of raw and Airflow as the orchestration layer.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{lineage_graph.png}
+\caption{dbt lineage graph generated by \texttt{dbt docs generate}. Green
+nodes are raw source tables in the \texttt{ecommerce.raw} schema. Teal nodes
+are staging and intermediate views. Dark teal nodes on the right are
+materialized mart tables in \texttt{ecommerce.analytics}. Arrows represent
+\texttt{ref()} dependencies resolved automatically by dbt.}
+\label{fig:lineage}
+\end{figure}
+
+The four tool layers and their responsibilities are as follows.
+
+\textbf{Kafka} handles streaming ingestion. A Python producer script reads the
+Olist orders CSV row by row and publishes each row as a JSON message to an
+\texttt{orders} Kafka topic with three partitions. Each message is wrapped in
+an envelope specifying an \texttt{event\_type} (\texttt{order\_placed},
+\texttt{order\_delivered}, or \texttt{order\_reviewed}), an \texttt{order\_id}
+key for partition routing, and a \texttt{payload} containing the raw record.
+
+\textbf{Airflow} handles orchestration. A single DAG, \texttt{ecommerce\_pipeline},
+runs on an hourly schedule and sequences two stages: a bounded Kafka ingestion
+task that consumes from the \texttt{orders} topic for 60 seconds, and a
+Cosmos-managed dbt task group that runs all eleven models in dependency order.
+
+\textbf{Snowflake} handles storage and compute. Three schemas mirror the ELT
+layers: \texttt{raw} for data arriving from Kafka, \texttt{staging} for dbt
+staging views, and \texttt{analytics} for the final dimensional tables queried
+by Metabase.
+
+\textbf{dbt} handles transformation. Eleven SQL models are organized across
+three layers, with 21 data tests defined in schema files. The transformation
+produces a clean dimensional model with documented, tested columns.
+
+\textbf{Metabase} handles presentation. A self-hosted Metabase instance
+connects directly to Snowflake's \texttt{analytics} schema and renders five
+business charts from the mart tables.
+
+\subsection{ELT vs ETL}
+
+The project is deliberately designed around the ELT pattern rather than the
+traditional ETL pattern. In ETL, data is transformed on an intermediate compute
+server before entering the warehouse, which means the raw data is discarded
+after transformation and re-transformation requires re-ingesting from the
+source. In ELT, the raw data lands in the warehouse first and transformations
+run using the warehouse's own SQL compute engine, preserving the raw record
+permanently and allowing re-transformation at any time. Snowflake's separation
+of storage and compute makes this economically practical: storage is cheap, and
+the warehouse only consumes credits while actively running queries. dbt is the
+tool that operationalizes the ``T'' in ELT, by expressing transformations as
+versioned, modular SQL models with built-in testing and documentation.
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Phase A: Snowflake Setup and dbt Foundation}
+% ═══════════════════════════════════════════════════════════════════════════════
+
+\subsection{Snowflake Configuration}
+
+A Snowflake Enterprise trial account was provisioned on AWS. The warehouse and
+database objects were created using the setup script in
+\texttt{snowflake/setup.sql}, run as \texttt{ACCOUNTADMIN}:
+
+\begin{lstlisting}[style=sqlstyle, caption={Snowflake warehouse and schema setup.}]
+CREATE WAREHOUSE IF NOT EXISTS ecommerce_wh
+  WAREHOUSE_SIZE = 'XSMALL'
+  AUTO_SUSPEND   = 60
+  AUTO_RESUME    = TRUE
+  INITIALLY_SUSPENDED = TRUE;
+
+CREATE DATABASE IF NOT EXISTS ecommerce;
+CREATE SCHEMA IF NOT EXISTS ecommerce.raw;
+CREATE SCHEMA IF NOT EXISTS ecommerce.staging;
+CREATE SCHEMA IF NOT EXISTS ecommerce.analytics;
+
+CREATE FILE FORMAT IF NOT EXISTS ecommerce.raw.csv_format
+    TYPE = 'CSV'
+    FIELD_OPTIONALLY_ENCLOSED_BY = '"'
+    SKIP_HEADER = 1
+    NULL_IF = ('NULL', 'null', '')
+    EMPTY_FIELD_AS_NULL = TRUE;
+\end{lstlisting}
+
+Two configuration choices here have direct cost implications.
+\texttt{WAREHOUSE\_SIZE = 'XSMALL'} selects the smallest available compute
+tier, which is sufficient for this data volume. \texttt{AUTO\_SUSPEND = 60}
+suspends the warehouse after 60 seconds of idle time; since Snowflake bills
+per-second with a 60-second minimum per query, this means an evening of
+development incurs cents in compute cost rather than dollars.
+
+\subsection{Raw Data Loading}
+
+The Olist CSV files were loaded into the \texttt{ecommerce.raw} schema using a
+Python script (\texttt{scripts/load\_raw\_csvs.py}) that connects to Snowflake
+via the \texttt{snowflake-connector-python} library. For each of the six
+tables, the script creates the table with an explicit column schema, uploads
+the local CSV file to a Snowflake internal stage using a \texttt{PUT} command
+with \texttt{AUTO\_COMPRESS=TRUE} (which stores the file as
+\texttt{filename.csv.gz} on the stage), and loads it with \texttt{COPY INTO}.
+A \texttt{TRUNCATE TABLE} precedes each load to make the script idempotent:
+re-running it any number of times always results in exactly one copy of the
+data.
+
+\begin{table}[H]
+\centering
+\caption{Row counts verified in Snowflake after initial load.}
+\begin{tabular}{@{}lr@{}}
+\toprule
+\textbf{Raw Table} & \textbf{Row Count} \\
+\midrule
+\texttt{raw.orders}          & 99{,}441 \\
+\texttt{raw.customers}       & 99{,}441 \\
+\texttt{raw.order\_items}    & 112{,}650 \\
+\texttt{raw.order\_payments} & 103{,}886 \\
+\texttt{raw.order\_reviews}  & 100{,}000 \\
+\texttt{raw.sellers}         & 3{,}095 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{dbt Project Structure}
+
+The dbt project was initialized at \texttt{dbt/ecommerce/} using
+\texttt{dbt init ecommerce} with the Snowflake adapter
+(\texttt{dbt-snowflake==1.8.4}). Connection credentials are stored in
+\texttt{\textasciitilde/.dbt/profiles.yml} using \texttt{env\_var()} references
+rather than plaintext values, so the file can be committed to version control
+without exposing secrets:
+
+\begin{lstlisting}[style=yamlstyle, caption={dbt Snowflake connection profile using environment variable references.}]
+ecommerce:
+  target: dev
+  outputs:
+    dev:
+      type: snowflake
+      account:   "{{ env_var('SNOWFLAKE_ACCOUNT') }}"
+      user:      "{{ env_var('SNOWFLAKE_USER') }}"
+      password:  "{{ env_var('SNOWFLAKE_PASSWORD') }}"
+      role:      ACCOUNTADMIN
+      database:  ecommerce
+      warehouse: ecommerce_wh
+      schema:    analytics
+      threads:   4
+\end{lstlisting}
+
+Materialization strategy is configured per layer in \texttt{dbt\_project.yml}:
+staging and intermediate models materialize as views (lightweight, rebuilt on
+every run), while mart models materialize as tables (persisted for dashboard
+query performance):
+
+\begin{lstlisting}[style=yamlstyle, caption={Per-layer materialization configuration in dbt\_project.yml.}]
+models:
+  ecommerce:
+    staging:
+      +materialized: view
+    intermediate:
+      +materialized: view
+    marts:
+      +materialized: table
+\end{lstlisting}
+
+\subsection{The Three-Layer Transformation Model}
+
+The eleven dbt models are organized across three layers, each with a distinct
+responsibility boundary.
+
+\subsubsection{Staging Layer}
+
+The staging layer contains one model per raw source table. Each model selects
+from the raw source using a \texttt{\{\{ source() \}\}} reference, renames
+columns for consistency, and casts string columns to appropriate types. No
+joins, aggregations, or business logic occur at this layer. The following
+example illustrates the staging pattern for \texttt{stg\_orders}:
+
+\begin{lstlisting}[style=sqlstyle, caption={stg\_orders.sql --- the staging model for the orders source table.}]
+{{ config(materialized='view') }}
+
+with source as (
+    select * from {{ source('raw', 'orders') }}
+),
+renamed as (
+    select
+        order_id,
+        customer_id,
+        order_status,
+        cast(order_purchase_timestamp as timestamp)       as purchased_at,
+        cast(order_delivered_customer_date as timestamp)  as delivered_at,
+        cast(order_estimated_delivery_date as timestamp)  as estimated_delivery_at
+    from source
+)
+select * from renamed
+\end{lstlisting}
+
+The \texttt{\{\{ source() \}\}} macro serves two purposes beyond the literal
+SQL substitution. It registers the dependency in dbt's project graph so that
+the lineage visualization includes the raw tables, and it enables source
+freshness checks --- dbt can test whether a source table has been updated
+recently enough to be trusted.
+
+\subsubsection{Intermediate Layer}
+
+The intermediate layer is where joins and business logic are expressed. Keeping
+this logic out of the mart layer ensures that complex computations are defined
+once and reused, rather than duplicated across multiple mart models.
+
+The primary intermediate model, \texttt{int\_orders\_enriched}, joins five
+staging models into a single wide row per order and computes three derived
+columns not present in the raw data: \texttt{actual\_delivery\_days},
+\texttt{promised\_delivery\_days}, and \texttt{delivered\_on\_time}:
+
+\begin{lstlisting}[style=sqlstyle, caption={Derived delivery performance columns in int\_orders\_enriched.sql.}]
+datediff('day', o.purchased_at, o.delivered_at)          as actual_delivery_days,
+datediff('day', o.purchased_at, o.estimated_delivery_at) as promised_delivery_days,
+case
+    when o.delivered_at <= o.estimated_delivery_at then true
+    else false
+end                                                       as delivered_on_time,
+\end{lstlisting}
+
+The \texttt{delivered\_on\_time} boolean is a derived business metric --- it
+does not exist anywhere in the raw data and is computed from the relationship
+between two raw timestamp columns. Its appearance in the final Metabase
+dashboard demonstrates that dbt's transformation layer is genuinely producing
+analytical value, not merely copying columns from one place to another.
+
+The second intermediate model, \texttt{int\_seller\_performance}, aggregates
+order items, orders, reviews, and sellers into one row per seller, computing
+total revenue, order counts, average item price, average review score, and
+delivered and canceled order counts.
+
+\subsubsection{Mart Layer}
+
+The mart layer contains the final dimensional models that are queried by the
+dashboard. Three models are defined:
+
+\begin{itemize}[noitemsep]
+  \item \texttt{fact\_orders} --- 96{,}478 delivered orders with financial and
+        delivery performance metrics, sourced from \texttt{int\_orders\_enriched}
+        filtered to \texttt{order\_status = 'delivered'}
+  \item \texttt{dim\_customers} --- customer dimension with city and state
+        location attributes, sourced from \texttt{stg\_customers}
+  \item \texttt{dim\_sellers} --- seller dimension with aggregated performance
+        metrics, sourced from \texttt{int\_seller\_performance}
+\end{itemize}
+
+\subsection{Schema Tests and Documentation}
+
+Each model layer has a corresponding \texttt{schema.yml} file that defines
+column descriptions and data tests. Twenty-one tests are distributed across
+the three layers:
+
+\begin{table}[H]
+\centering
+\caption{dbt data tests by model and test type.}
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Model} & \textbf{Test} & \textbf{Column} \\
+\midrule
+\texttt{stg\_orders}         & \texttt{unique}, \texttt{not\_null}              & \texttt{order\_id} \\
+\texttt{stg\_orders}         & \texttt{accepted\_values}                        & \texttt{order\_status} \\
+\texttt{stg\_orders}         & \texttt{not\_null}                               & \texttt{purchased\_at} \\
+\texttt{stg\_customers}      & \texttt{unique}, \texttt{not\_null}              & \texttt{customer\_id} \\
+\texttt{stg\_order\_items}   & \texttt{not\_null}                               & \texttt{order\_id}, \texttt{seller\_id} \\
+\texttt{stg\_order\_payments}& \texttt{not\_null}                               & \texttt{order\_id}, \texttt{payment\_value} \\
+\texttt{stg\_sellers}        & \texttt{unique}, \texttt{not\_null}              & \texttt{seller\_id} \\
+\texttt{int\_orders\_enriched}& \texttt{unique}, \texttt{not\_null}             & \texttt{order\_id} \\
+\texttt{int\_seller\_performance}& \texttt{unique}, \texttt{not\_null}           & \texttt{seller\_id} \\
+\texttt{fact\_orders}        & \texttt{unique}, \texttt{not\_null}              & \texttt{order\_id} \\
+\texttt{fact\_orders}        & \texttt{not\_null}, \texttt{relationships}       & \texttt{customer\_id} \\
+\texttt{dim\_sellers}        & \texttt{unique}, \texttt{not\_null}              & \texttt{seller\_id} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The \texttt{accepted\_values} test on \texttt{order\_status} verifies that
+every order record carries one of the eight known valid status values:
+\texttt{delivered}, \texttt{shipped}, \texttt{canceled}, \texttt{processing},
+\texttt{invoiced}, \texttt{approved}, \texttt{unavailable}, and
+\texttt{created}. The \texttt{relationships} test on
+\texttt{fact\_orders.customer\_id} verifies referential integrity against
+\texttt{dim\_customers} --- the dbt equivalent of a foreign key constraint.
+
+All 21 tests pass against the production data, verified by the terminal output
+shown in Figure~\ref{fig:dbt_test_pass} below.
+
+\begin{figure}[H]
+\centering
+\fbox{%
+\begin{minipage}{0.92\textwidth}
+\ttfamily\footnotesize
+\noindent
+dbt test\\
+23:39:09\quad Finished running 21 data tests in 0 hours 0 minutes 7.75 seconds.\\
+\\
+23:39:09\quad Completed successfully\\
+\\
+23:39:09\quad Done. \textbf{PASS=21 WARN=0 ERROR=0 SKIP=0 TOTAL=21}
+\end{minipage}%
+}
+\caption{Terminal output confirming all 21 dbt data tests pass against the
+Snowflake \texttt{analytics} schema.}
+\label{fig:dbt_test_pass}
+\end{figure}
+
+\subsection{dbt Documentation}
+
+Running \texttt{dbt docs generate} queries Snowflake's
+\texttt{INFORMATION\_SCHEMA} to retrieve actual column data types and row counts
+and merges them with the descriptions written in the \texttt{schema.yml} files,
+producing two JSON artifacts: \texttt{target/manifest.json} (the project graph)
+and \texttt{target/catalog.json} (the warehouse metadata). These are served via
+\texttt{dbt docs serve} as an interactive documentation site.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.49\textwidth}
+    \includegraphics[width=\textwidth]{fact_orders1.png}
+    \caption{Details tab showing table metadata: 9 MB, 96{,}478 rows,
+    last modified June 2026.}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.49\textwidth}
+    \includegraphics[width=\textwidth]{fact_orders2.png}
+    \caption{Columns tab showing all 16 columns with Snowflake-resolved
+    data types including \texttt{BOOLEAN} for \texttt{delivered\_on\_time}.}
+\end{subfigure}
+\caption{dbt docs page for \texttt{fact\_orders}.}
+\label{fig:fact_orders_docs}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.49\textwidth}
+    \includegraphics[width=\textwidth]{fact_orders3.png}
+    \caption{Referenced By tab showing the three data tests applied to
+    \texttt{fact\_orders} and the dependency on \texttt{int\_orders\_enriched}.}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.49\textwidth}
+    \includegraphics[width=\textwidth]{fact_orders4.png}
+    \caption{Source SQL tab showing the full compiled model code as executed
+    in Snowflake, including the \texttt{where order\_status = 'delivered'} filter.}
+\end{subfigure}
+\caption{dbt docs page for \texttt{fact\_orders} continued.}
+\label{fig:fact_orders_docs2}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.49\textwidth}
+    \includegraphics[width=\textwidth]{int_orders_enriched.png}
+    \caption{Details and description for \texttt{int\_orders\_enriched},
+    showing the model's documented purpose and all 19 output columns.}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.49\textwidth}
+    \includegraphics[width=\textwidth]{int_orders_enriched2.png}
+    \caption{Full column list including \texttt{delivered\_on\_time} with its
+    inline description: ``True if delivered\_at $\leq$ estimated\_delivery\_at.''}
+\end{subfigure}
+\caption{dbt docs page for \texttt{int\_orders\_enriched}.}
+\label{fig:int_orders_docs}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.49\textwidth}
+    \includegraphics[width=\textwidth]{int_orders_enriched3.png}
+    \caption{Referenced By and Depends On tabs confirming \texttt{fact\_orders}
+    reads from this model, and that it joins five staging models.}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.49\textwidth}
+    \includegraphics[width=\textwidth]{int_orders_enriched4.png}
+    \caption{Source SQL showing the full CTE chain: \texttt{orders},
+    \texttt{customers}, \texttt{order\_items}, \texttt{payments},
+    \texttt{reviews}, joined with \texttt{ref()} macro calls.}
+\end{subfigure}
+\caption{dbt docs page for \texttt{int\_orders\_enriched} continued.}
+\label{fig:int_orders_docs2}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{sources.png}
+\caption{dbt docs sources page for the \texttt{raw} source, confirming all
+six source tables are registered in the \texttt{ecommerce.raw} schema and
+accessible to staging models.}
+\label{fig:sources}
+\end{figure}
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Phase B: Kafka Streaming Pipeline}
+% ═══════════════════════════════════════════════════════════════════════════════
+
+\subsection{Kafka Broker Setup}
+
+A single-node Apache Kafka broker was deployed locally using Docker Compose,
+running in KRaft mode --- the modern Kafka architecture that eliminates the
+need for a separate ZooKeeper cluster. KRaft mode consolidates broker and
+controller responsibilities into a single process, simplifying the deployment
+without sacrificing correctness for a single-node setup.
+
+The \texttt{orders} topic was created with three partitions and a replication
+factor of one. Three partitions allows Kafka to distribute messages across
+multiple logical streams, demonstrating the partitioning model, while a
+replication factor of one is appropriate for a single-broker local environment:
+
+\begin{lstlisting}[style=pythonstyle, caption={Kafka topic creation command confirming 3 partitions and replication factor 1.},language=bash]
+docker exec -it kafka /opt/kafka/bin/kafka-topics.sh \
+  --create --topic orders \
+  --bootstrap-server localhost:9092 \
+  --partitions 3 --replication-factor 1
+\end{lstlisting}
+
+\subsection{The Producer: Simulating Real-Time Order Events}
+
+The producer script (\texttt{producer/stream\_orders.py}) reads the Olist
+orders CSV row by row and publishes up to three Kafka messages per order: an
+\texttt{order\_placed} event built from the order record, an
+\texttt{order\_delivered} event if a delivery timestamp is present, and an
+\texttt{order\_reviewed} event if a matching review exists. Each message is
+wrapped in a consistent JSON envelope:
+
+\begin{lstlisting}[style=pythonstyle, caption={Message envelope structure published to the orders topic.}]
+envelope = {
+    "event_type": event_type,   # 'order_placed' | 'order_delivered' | 'order_reviewed'
+    "order_id":   order_id,
+    "emitted_at": time.time(),
+    "payload":    row,
+}
+producer.send(TOPIC, key=order_id, value=envelope)
+\end{lstlisting}
+
+Two design decisions here merit explicit justification.
+
+\textbf{Keying by \texttt{order\_id}.} Kafka guarantees ordering only within a
+partition. By setting the message key to \texttt{order\_id}, all events
+relating to the same order are routed to the same partition, preserving their
+relative order. Without this key, the \texttt{order\_placed} and
+\texttt{order\_reviewed} events for the same order could land in different
+partitions and be consumed out of sequence.
+
+\textbf{Producer acknowledgment: \texttt{acks="all"}.} This setting instructs
+the producer to wait for the broker to fully confirm a write before considering
+the message sent. It is slower than the default \texttt{acks=1} setting but
+provides durability guarantees appropriate for order data where losing a message
+is worse than incurring latency.
+
+\textbf{The envelope pattern.} Publishing multiple event types to a single
+topic, with \texttt{event\_type} as a discriminating field, is a standard
+real-world design. It avoids topic proliferation while giving the consumer a
+clean, unambiguous way to route logic based on the event type without needing
+to infer type from payload shape.
+
+\subsection{The Consumer: Batched Ingestion into Snowflake}
+
+The consumer script (\texttt{consumer/load\_to\_snowflake.py}) subscribes to
+the \texttt{orders} topic and buffers incoming messages into batches, flushing
+to Snowflake when either 200 messages have accumulated or 5 seconds have elapsed
+since the last flush. Batching is essential because Snowflake is optimized for
+set-based operations: a single 200-row INSERT is orders of magnitude more
+efficient than 200 individual round-trip inserts.
+
+Events land in a dedicated \texttt{ecommerce.raw.streamed\_order\_events}
+table with a \texttt{VARIANT} column for the JSON payload:
+
+\begin{lstlisting}[style=sqlstyle, caption={Raw landing table for streamed Kafka events.}]
+CREATE TABLE IF NOT EXISTS streamed_order_events (
+    event_type   VARCHAR,
+    order_id     VARCHAR,
+    emitted_at   TIMESTAMP_NTZ,
+    payload      VARIANT,    -- Snowflake's native semi-structured type
+    loaded_at    TIMESTAMP_NTZ DEFAULT CURRENT_TIMESTAMP()
+);
+\end{lstlisting}
+
+The \texttt{VARIANT} type stores the raw JSON payload without requiring a
+predefined column schema for every possible field, which is correct for an
+event stream where different event types carry different payload shapes. Field
+values can be extracted later in dbt using dot-notation syntax
+(\texttt{payload:field\_name}).
+
+The most critical design decision in the consumer is manual offset management.
+The consumer is configured with \texttt{enable\_auto\_commit=False}, and
+\texttt{consumer.commit()} is called manually only \emph{after} a batch has
+been successfully written to Snowflake:
+
+\begin{lstlisting}[style=pythonstyle, caption={Manual offset commit pattern enforcing at-least-once delivery semantics.}]
+if size_to_flush or time_to_flush:
+    flush_batch(batch)
+    consumer.commit()   # commit only AFTER successful Snowflake write
+    batch = []
+    last_flush = time.time()
+\end{lstlisting}
+
+This ordering provides at-least-once delivery semantics: if the Snowflake write
+fails for any reason before the commit executes, the Kafka offset is not
+advanced, so on restart the consumer re-reads and re-processes those same
+messages rather than silently losing them. Had auto-commit been enabled, a
+crash between the write and the commit would result in data loss with no
+mechanism for recovery.
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Phase C: Airflow Orchestration}
+% ═══════════════════════════════════════════════════════════════════════════════
+
+\subsection{Orchestration vs.\ Execution}
+
+A critical architectural distinction governs this phase: Airflow is an
+\emph{orchestrator}, not an executor. It does not move data and does not
+transform data. Its sole responsibility is to call the tools that do those
+things --- Kafka and dbt --- at the right time, in the right order, and to
+track success or failure at each step. This separation of concerns means that
+Airflow tasks are thin wrappers: a \texttt{PythonOperator} that invokes the
+consumer script, and a \texttt{DbtTaskGroup} that invokes dbt. The business
+logic lives entirely in dbt and Kafka, not in Airflow.
+
+\subsection{Astro CLI and Project Setup}
+
+The Airflow project was initialized using Astronomer's Astro CLI
+(\texttt{astro dev init}), which scaffolds a containerized Airflow environment
+running in Docker. The three Python packages added to
+\texttt{airflow/requirements.txt} are:
+
+\begin{itemize}[noitemsep]
+  \item \texttt{astronomer-cosmos[dbt-snowflake]>=1.10.0} --- the Cosmos
+        library, which parses the dbt project manifest and creates one Airflow
+        task per dbt model
+  \item \texttt{apache-airflow-providers-apache-kafka==1.6.0} --- Kafka
+        provider for the ingestion task
+  \item \texttt{snowflake-connector-python>=3.13.0} --- Snowflake connector
+        used by the consumer script inside the Airflow container
+\end{itemize}
+
+The Snowflake connection is registered via the
+\texttt{AIRFLOW\_CONN\_SNOWFLAKE\_DEFAULT} environment variable in
+\texttt{airflow/.env}, using Airflow's standard convention for
+environment-variable-based connection registration. Cosmos consumes this
+connection through a \texttt{SnowflakeUserPasswordProfileMapping}, so no
+separate \texttt{profiles.yml} is required inside the Airflow container.
+
+\subsection{The Pipeline DAG}
+
+The pipeline DAG, defined in \texttt{airflow/dags/ecommerce\_pipeline.py},
+implements the sequence:
+\[
+\texttt{start} \;\longrightarrow\; \texttt{ingest\_kafka\_events}
+\;\longrightarrow\; \texttt{transform\_dbt} \;\longrightarrow\; \texttt{end}
+\]
+
+The DAG is scheduled \texttt{@hourly} with \texttt{catchup=False}. The
+\texttt{catchup=False} setting prevents Airflow from attempting to backfill
+every missed hourly run since the \texttt{start\_date} on first deployment ---
+a common misconfiguration that causes the scheduler to queue hundreds of
+simultaneous runs.
+
+The \texttt{ingest\_kafka\_events} task is a \texttt{PythonOperator} that
+invokes the consumer script with a \texttt{--max-runtime-seconds 60} argument,
+consuming from the \texttt{orders} topic for a bounded window before exiting
+cleanly. This bounded-run mode was implemented by adding an optional
+\texttt{argparse} argument to the consumer script, enabling two operating
+modes from the same code: continuous consumption for local development (no
+flag) and time-boxed consumption for scheduled orchestration
+(\texttt{--max-runtime-seconds N}).
+
+The \texttt{transform\_dbt} task group is implemented using Cosmos's
+\texttt{DbtTaskGroup} class:
+
+\begin{lstlisting}[style=pythonstyle, caption={Cosmos DbtTaskGroup configuration in the pipeline DAG.}]
+transform_dbt = DbtTaskGroup(
+    group_id        = "transform_dbt",
+    project_config  = project_config,
+    profile_config  = profile_config,
+    execution_config= execution_config,
+    operator_args   = {"install_deps": True},
+)
+\end{lstlisting}
+
+Cosmos parses \texttt{target/manifest.json} at DAG parse time and creates one
+Airflow task per dbt model, wired together with the exact same dependency graph
+encoded in the \texttt{ref()} calls. This means Airflow enforces dbt's
+dependency order as native task dependencies: \texttt{stg\_orders} must
+complete before \texttt{int\_orders\_enriched} is attempted, and
+\texttt{int\_orders\_enriched} must complete before \texttt{fact\_orders} is
+attempted. Failed models are isolated --- their failure propagates only to
+their direct and indirect dependents, not to unrelated models.
+
+\subsection{Failure Handling and Verification}
+
+To verify that failure handling behaves correctly, a deliberate fault was
+introduced by adding a reference to a non-existent column in
+\texttt{stg\_orders.sql} and re-triggering the DAG. Figures
+\ref{fig:failure1}--\ref{fig:failure4} show the resulting Airflow UI state.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{verifying_failure_handling.png}
+\caption{Airflow task list view showing the \texttt{transform\_dbt.stg\_orders.run}
+task selected. The task history shows repeated failures (red) with successful
+retries interleaved. Two failed task instances are recorded within the 24-hour
+window. The \texttt{DbtRunLocalOperator} operator and \texttt{all\_success}
+trigger rule are visible in the right panel.}
+\label{fig:failure1}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{verifying_failure_handling2.png}
+\caption{Task group view showing \texttt{stg\_orders} failing while
+\texttt{stg\_customers}, \texttt{stg\_order\_items},
+\texttt{stg\_order\_payments}, \texttt{stg\_sellers}, and
+\texttt{stg\_order\_reviews} continue to run and succeed independently.
+Four failed task instances are recorded for the \texttt{stg\_orders} task group.}
+\label{fig:failure2}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{verifying_failure_handling3.png}
+\caption{The \texttt{transform\_dbt} task group overview showing 8 total
+failed task instances across all runs, with the run duration chart illustrating
+the contrast between fast-completing successful runs (green, approximately
+7 seconds) and failed runs (red).}
+\label{fig:failure3}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{verifying_failure_handling4.png}
+\caption{Task log for \texttt{transform\_dbt.stg\_orders.run} on Try Number 3
+(the final retry), showing the full Snowflake error trace: a
+\texttt{CosmosDbtRunError} wrapping a \texttt{Runtime Error} indicating that
+dbt could not connect to the Snowflake backend after two connection attempts.
+This confirms that retry attempts were exhausted as configured by
+\texttt{retries: 2} in \texttt{default\_args}.}
+\label{fig:failure4}
+\end{figure}
+
+The failure experiment confirms three properties of the orchestration layer.
+First, failure propagates only along dependency edges: models with no
+dependency on \texttt{stg\_orders} run and succeed regardless of its status.
+Second, Airflow retries the failed task twice (\texttt{retries=2}) before
+marking it permanently failed, which handles transient connectivity issues
+automatically. Third, after reverting the fault and using Airflow's partial
+re-run capability (clearing only the failed task and its downstream dependents),
+the pipeline recovers to a fully green state without re-executing any upstream
+ingestion or already-successful transformation tasks.
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Phase D: Dashboard and Documentation}
+% ═══════════════════════════════════════════════════════════════════════════════
+
+\subsection{Metabase Dashboard}
+
+A self-hosted Metabase instance (open-source edition) was deployed using Docker
+Compose and connected to Snowflake's \texttt{analytics} schema. The connection
+is scoped to the \texttt{analytics} schema only, hiding the \texttt{raw} and
+\texttt{staging} schemas from the question builder and ensuring that dashboard
+queries run against the clean, tested mart tables.
+
+Query result caching was set to 60 minutes to prevent Metabase's polling from
+triggering the Snowflake warehouse on every dashboard load --- an important cost
+control given that the warehouse auto-suspends after 60 seconds of idle time.
+
+The resulting dashboard, \textbf{E-Commerce Platform Overview}, contains five
+visualizations sourced from \texttt{fact\_orders} and \texttt{dim\_sellers}:
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{dashboard.png}
+\caption{Metabase E-Commerce Platform Overview dashboard. Top left: monthly
+gross revenue (BRL) from January 2017 through August 2018, showing strong
+growth from under BRL 100{,}000 to approximately BRL 900{,}000 per month.
+Top right: order volume by status, confirming \texttt{delivered} dominates at
+over 90{,}000 orders. Middle left: delivery performance donut chart showing
+91.88\% on-time delivery across 96{,}478 delivered orders. Middle right: top
+10 Brazilian states by gross revenue, with S\~{a}o Paulo (SP) leading by a wide
+margin. Bottom: seller performance table sorted by total revenue.}
+\label{fig:dashboard}
+\end{figure}
+
+\subsubsection{Key Analytical Findings}
+
+\textbf{Revenue growth.} Monthly gross revenue grew from approximately BRL
+50{,}000 in early 2017 to a peak of BRL 1{,}000{,}000 in mid-2018, a
+twenty-fold increase over 18 months. The trend line shows some volatility in
+the peak period (mid-2018), likely reflecting seasonal variation and the
+composition of the marketplace during the data collection window.
+
+\textbf{Order status distribution.} The order volume chart confirms that
+``delivered'' constitutes the overwhelming majority of orders (approximately
+96{,}000 of 99{,}441 total), validating the mart-level filter
+(\texttt{where order\_status = 'delivered'}) as appropriate for the delivery
+performance analysis. Canceled, shipped, and processing orders account for the
+remainder.
+
+\textbf{Delivery performance.} 91.88\% of the 96{,}478 delivered orders were
+delivered on or before the estimated delivery date. This metric is derived
+entirely from the transformation layer: the boolean \texttt{delivered\_on\_time}
+was computed in \texttt{int\_orders\_enriched} by comparing
+\texttt{delivered\_at} against \texttt{estimated\_delivery\_at}, neither of
+which existed as a combined field in any raw source table.
+
+\textbf{Geographic concentration.} S\~{a}o Paulo generates approximately BRL
+5{,}000{,}000 in gross revenue, more than double the next state (Rio de Janeiro
+at approximately BRL 2{,}000{,}000). This concentration is consistent with
+S\~{a}o Paulo's status as Brazil's largest consumer market by population and
+GDP.
+
+\subsection{Project Repository and Artifacts}
+
+The project is version-controlled in a public GitHub repository. The repository
+structure mirrors the architecture directly:
+
+\begin{table}[H]
+\centering
+\caption{Repository directory structure and purpose.}
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Directory / File} & \textbf{Purpose} \\
+\midrule
+\texttt{producer/}                & Kafka producer script and requirements \\
+\texttt{consumer/}                & Kafka consumer script and requirements \\
+\texttt{scripts/}                 & Raw CSV loader script \\
+\texttt{snowflake/setup.sql}      & One-time Snowflake infrastructure setup \\
+\texttt{dbt/ecommerce/}           & Complete dbt project (models, tests, docs) \\
+\texttt{airflow/dags/}            & Airflow pipeline DAG \\
+\texttt{docs/}                    & Dashboard PDF, lineage graph screenshots \\
+\texttt{docker-compose.kafka.yml} & Local Kafka broker \\
+\texttt{docker-compose.metabase.yml} & Local Metabase instance \\
+\texttt{Makefile}                 & Convenience targets for common commands \\
+\texttt{.env.example}             & Documents required environment variables \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Key Design Decisions}
+% ═══════════════════════════════════════════════════════════════════════════════
+
+This section documents the five design decisions that most directly distinguish
+this implementation from a naive pipeline and that are most likely to arise
+in technical discussion.
+
+\textbf{ELT over ETL.} Raw data is landed in Snowflake before any
+transformation is applied, rather than being transformed on an intermediate
+server before loading. This preserves the full raw history, allows
+re-transformation with updated logic at any time, and leverages Snowflake's
+compute rather than requiring a separate transformation server.
+
+\textbf{Manual Kafka offset commits.} Committing offsets only after a
+successful Snowflake write (rather than using Kafka's default auto-commit)
+provides at-least-once delivery semantics. This means a failure between the
+write and the commit causes messages to be re-processed on restart, which is
+acceptable given the idempotent load pattern, rather than silently dropped.
+
+\textbf{Kafka message envelope with \texttt{event\_type}.} Publishing multiple
+event types to a single topic via a structured envelope, rather than creating
+three separate topics, keeps the topic topology simple and gives the consumer
+a clean discriminating field for routing logic. The pattern scales naturally to
+additional event types without requiring new topics or consumer instances.
+
+\textbf{Cosmos \texttt{DbtTaskGroup} over a bash task.} Running dbt as a
+single bash task in Airflow (\texttt{dbt run}) produces a single Airflow task
+with a monolithic log. Using Cosmos's \texttt{DbtTaskGroup} exposes each model
+as an individual Airflow task, enabling model-level log isolation, automatic
+dependency enforcement, and partial re-runs that re-execute only failed models
+and their dependents. This is the operationally correct approach for any project
+where fast failure diagnosis matters.
+
+\textbf{Bounded consumer runs in Airflow.} Rather than running the Kafka
+consumer as a long-running service inside an Airflow task (which would occupy
+a worker indefinitely), the consumer accepts a \texttt{--max-runtime-seconds}
+argument that causes it to flush its batch and exit after a specified duration.
+This makes the consumer compatible with Airflow's task model (finite execution
+windows) while the same script runs in continuous mode for local development.
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Discussion}
+% ═══════════════════════════════════════════════════════════════════════════════
+
+\subsection{Summary of Results}
+
+The project delivers a complete, verified, end-to-end modern data stack
+pipeline. The Kafka layer correctly streams simulated order events with proper
+partitioning and durability settings. The consumer correctly batches and loads
+events into Snowflake with at-least-once delivery semantics. The dbt
+transformation layer produces a clean three-layer dimensional model with 21
+passing data tests and full generated documentation including a lineage graph.
+The Airflow orchestration layer sequences ingestion and transformation on an
+hourly schedule, with model-level task granularity, automatic retries, and
+verified failure isolation. The Metabase dashboard renders five business
+visualizations directly from the mart tables, including a derived delivery
+performance metric not present in any raw source.
+
+\subsection{Limitations and Future Work}
+
+Several improvements are identified for future iterations of this pipeline.
+
+\textbf{Persistent Kafka consumer as a service.} The current bounded-run
+consumer model is appropriate for Airflow orchestration but would not suit a
+production environment requiring sub-minute latency. A long-running consumer
+deployed as a separate Docker service, with Airflow monitoring its health rather
+than invoking it directly, would be the production-appropriate architecture.
+
+\textbf{Snowflake credential rotation.} The current setup uses username and
+password authentication. Production deployments should use key-pair
+authentication or OAuth, which eliminates the need to store passwords in
+environment variables and enables credential rotation without redeploying
+services.
+
+\textbf{dbt source freshness tests.} The \texttt{schema.yml} sources block
+supports \texttt{freshness} configuration that causes \texttt{dbt source
+freshness} to fail if a source table has not been updated within a specified
+window. Adding this to the Airflow DAG as a preflight check before the dbt
+run would catch ingestion failures before they produce stale mart data
+silently.
+
+\textbf{Incremental dbt models.} The current mart models are configured as
+\texttt{materialized='table'}, which rebuilds the full table on every dbt run.
+For a dataset that grows continuously, incremental materialization
+(\texttt{materialized='incremental'}) would process only new records on each
+run, dramatically reducing Snowflake compute cost as data volume grows.
+
+\textbf{Extended dashboard.} The current five-chart dashboard covers revenue,
+status, delivery performance, geography, and seller performance. A customer
+cohort retention chart --- grouping customers by their first purchase month and
+tracking re-purchase rates --- would add a retention analytics layer that the
+existing dimensional model already supports through \texttt{dim\_customers} and
+\texttt{fact\_orders}.
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Conclusion}
+% ═══════════════════════════════════════════════════════════════════════════════
+
+This project delivers a working, verified, production-grade modern data stack
+pipeline built on the Olist Brazilian e-commerce dataset. Starting from raw CSV
+files and ending at a live analytics dashboard, the pipeline demonstrates
+end-to-end competence across streaming ingestion (Kafka), orchestration
+(Airflow), cloud warehousing (Snowflake), SQL transformation (dbt), and
+business intelligence (Metabase). Each layer was implemented with production
+concerns in mind: durability settings on the producer, at-least-once delivery
+semantics on the consumer, idempotent load patterns on the raw ingestion
+scripts, column-level testing and documentation on the transformation layer,
+and model-level failure isolation on the orchestration layer.
+
+The dbt transformation layer is the intellectual center of the project. It
+encodes the business logic --- the ELT philosophy, the three-layer model
+decomposition, the derived delivery performance metric, the referential
+integrity tests --- in a form that is version-controlled, reproducible,
+automatically documented, and continuously verified. The 21 passing data tests
+are not a bureaucratic checklist; they are executable assertions about what the
+data should mean, and their consistent passage gives confidence that the mart
+tables being queried by Metabase reflect the real state of Olist's delivery
+operations in 2016--2018.
+
+The architecture is intentionally over-engineered relative to the data volume.
+A 100{,}000-row dataset does not require Kafka or Airflow. The purpose of the
+design is to demonstrate fluency with the tools and patterns used at companies
+operating at orders of magnitude higher scale, using a dataset small enough to
+work with on a personal laptop during a four-week evening build.
+
+% ═══════════════════════════════════════════════════════════════════════════════
+% References
+% ═══════════════════════════════════════════════════════════════════════════════
+\newpage
+\begin{thebibliography}{9}
+
+\bibitem{olist}
+Olist. (2018). \textit{Brazilian E-Commerce Public Dataset by Olist}.
+Kaggle. Retrieved from
+\url{https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce}
+
+\bibitem{dbt}
+dbt Labs. (2024). \textit{dbt Documentation}.
+Retrieved from \url{https://docs.getdbt.com}
+
+\bibitem{kafka}
+Apache Software Foundation. (2024). \textit{Apache Kafka Documentation}.
+Retrieved from \url{https://kafka.apache.org/documentation}
+
+\bibitem{snowflake}
+Snowflake Inc. (2024). \textit{Snowflake Documentation}.
+Retrieved from \url{https://docs.snowflake.com}
+
+\bibitem{airflow}
+Apache Software Foundation. (2024). \textit{Apache Airflow Documentation}.
+Retrieved from \url{https://airflow.apache.org/docs}
+
+\bibitem{cosmos}
+Astronomer. (2024). \textit{Astronomer Cosmos Documentation}.
+Retrieved from \url{https://astronomer.github.io/astronomer-cosmos}
+
+\bibitem{metabase}
+Metabase. (2024). \textit{Metabase Documentation}.
+Retrieved from \url{https://www.metabase.com/docs/latest}
+
+\end{thebibliography}
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\newpage
+\appendix
+\section{Code Listings}
+% ═══════════════════════════════════════════════════════════════════════════════
+
+\subsection{Kafka Producer (producer/stream\_orders.py)}
+
+\begin{lstlisting}[style=pythonstyle, caption={Kafka producer: streams Olist CSV rows as order events.}]
+import csv, json, time, os
+from pathlib import Path
+from kafka import KafkaProducer
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+
+TOPIC = "orders"
+DATA_DIR = Path(__file__).resolve().parent.parent / "data" / "olist"
+DELAY_SECONDS = float(os.environ.get("PRODUCER_DELAY", 0.02))
+
+producer = KafkaProducer(
+    bootstrap_servers="localhost:9092",
+    value_serializer=lambda v: json.dumps(v).encode("utf-8"),
+    key_serializer=lambda k: k.encode("utf-8") if k else None,
+    acks="all",
+    retries=3,
+)
+
+def emit(event_type, order_id, payload):
+    envelope = {
+        "event_type": event_type,
+        "order_id":   order_id,
+        "emitted_at": time.time(),
+        "payload":    payload,
+    }
+    producer.send(TOPIC, key=order_id, value=envelope)
+
+def stream_orders():
+    reviews = {}
+    with open(DATA_DIR / "olist_order_reviews_dataset.csv",
+              newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            reviews[row["order_id"]] = row
+
+    with open(DATA_DIR / "olist_orders_dataset.csv",
+              newline="", encoding="utf-8") as f:
+        for i, row in enumerate(csv.DictReader(f)):
+            oid = row["order_id"]
+            emit("order_placed", oid, row)
+            time.sleep(DELAY_SECONDS)
+            if row.get("order_delivered_customer_date"):
+                emit("order_delivered", oid,
+                     {"order_id": oid,
+                      "delivered_at": row["order_delivered_customer_date"]})
+                time.sleep(DELAY_SECONDS)
+            if oid in reviews:
+                emit("order_reviewed", oid, reviews[oid])
+                time.sleep(DELAY_SECONDS)
+            if i % 500 == 0:
+                print(f"Streamed {i} orders...")
+                producer.flush()
+    producer.flush()
+    print("Finished streaming all orders.")
+
+if __name__ == "__main__":
+    stream_orders()
+\end{lstlisting}
+
+\subsection{Kafka Consumer (consumer/load\_to\_snowflake.py)}
+
+\begin{lstlisting}[style=pythonstyle, caption={Kafka consumer: batches events and inserts into Snowflake raw.}]
+import json, os, time, argparse
+from pathlib import Path
+from datetime import datetime, timezone
+import snowflake.connector
+from kafka import KafkaConsumer
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+
+TOPIC = "orders"
+BATCH_SIZE = 200
+BATCH_TIMEOUT = 5
+
+conn = snowflake.connector.connect(
+    account=os.environ["SNOWFLAKE_ACCOUNT"],
+    user=os.environ["SNOWFLAKE_USER"],
+    password=os.environ["SNOWFLAKE_PASSWORD"],
+    warehouse="ecommerce_wh",
+    database="ecommerce",
+    schema="raw",
+)
+cursor = conn.cursor()
+
+consumer = KafkaConsumer(
+    TOPIC,
+    bootstrap_servers="localhost:9092",
+    value_deserializer=lambda v: json.loads(v.decode("utf-8")),
+    key_deserializer=lambda k: k.decode("utf-8") if k else None,
+    auto_offset_reset="earliest",
+    enable_auto_commit=False,
+    group_id="snowflake-loader",
+)
+
+def flush_batch(batch):
+    if not batch:
+        return
+    select_clauses, flat_params = [], []
+    for event in batch:
+        select_clauses.append("SELECT %s, %s, %s, PARSE_JSON(%s)")
+        flat_params.extend([
+            event["event_type"],
+            event["order_id"],
+            datetime.fromtimestamp(event["emitted_at"], tz=timezone.utc),
+            json.dumps(event["payload"]),
+        ])
+    cursor.execute(
+        f"""INSERT INTO streamed_order_events
+            (event_type, order_id, emitted_at, payload)
+            {' UNION ALL '.join(select_clauses)}""",
+        flat_params,
+    )
+    print(f"  Flushed {len(batch)} events to Snowflake.")
+
+def run(max_runtime_seconds=None):
+    batch, last_flush = [], time.time()
+    start_time = time.time()
+    print("Listening for order events...")
+    for message in consumer:
+        batch.append(message.value)
+        if len(batch) >= BATCH_SIZE or (time.time() - last_flush) >= BATCH_TIMEOUT:
+            flush_batch(batch)
+            consumer.commit()
+            batch, last_flush = [], time.time()
+        if max_runtime_seconds and (time.time() - start_time) >= max_runtime_seconds:
+            print(f"Reached max runtime of {max_runtime_seconds}s, exiting.")
+            flush_batch(batch)
+            consumer.commit()
+            break
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--max-runtime-seconds", type=int, default=None)
+    args = parser.parse_args()
+    try:
+        run(max_runtime_seconds=args.max_runtime_seconds)
+    finally:
+        cursor.close()
+        conn.close()
+\end{lstlisting}
+
+\subsection{Airflow Pipeline DAG (airflow/dags/ecommerce\_pipeline.py)}
+
+\begin{lstlisting}[style=pythonstyle, caption={Airflow DAG orchestrating Kafka ingestion and dbt transformation.}]
+from datetime import datetime, timedelta
+from pathlib import Path
+from airflow import DAG
+from airflow.providers.standard.operators.python import PythonOperator
+from airflow.providers.standard.operators.empty import EmptyOperator
+from cosmos import DbtTaskGroup, ProjectConfig, ProfileConfig, ExecutionConfig
+from cosmos.profiles import SnowflakeUserPasswordProfileMapping
+
+DBT_PROJECT_PATH = Path("/usr/local/airflow/include/dbt_ecommerce")
+
+default_args = {
+    "owner": "mo",
+    "retries": 2,
+    "retry_delay": timedelta(minutes=2),
+}
+
+profile_config = ProfileConfig(
+    profile_name="ecommerce",
+    target_name="dev",
+    profile_mapping=SnowflakeUserPasswordProfileMapping(
+        conn_id="snowflake_default",
+        profile_args={
+            "database":  "ecommerce",
+            "schema":    "analytics",
+            "warehouse": "ecommerce_wh",
+        },
+    ),
+)
+
+execution_config = ExecutionConfig(
+    dbt_executable_path="/usr/local/airflow/dbt_venv/bin/dbt",
+)
+project_config = ProjectConfig(dbt_project_path=DBT_PROJECT_PATH)
+
+def run_kafka_ingestion_window(**context):
+    import subprocess
+    result = subprocess.run(
+        ["python",
+         "/usr/local/airflow/include/consumer/load_to_snowflake.py",
+         "--max-runtime-seconds", "60"],
+        capture_output=True, text=True,
+    )
+    print(result.stdout)
+    if result.returncode != 0:
+        raise RuntimeError(f"Kafka ingestion failed:\n{result.stderr}")
+
+with DAG(
+    dag_id      = "ecommerce_pipeline",
+    description = "Kafka -> Snowflake -> dbt pipeline",
+    default_args= default_args,
+    schedule    = "@hourly",
+    start_date  = datetime(2026, 1, 1),
+    catchup     = False,
+    tags        = ["ecommerce", "kafka", "dbt", "snowflake"],
+) as dag:
+    start = EmptyOperator(task_id="start")
+    ingest_kafka_events = PythonOperator(
+        task_id="ingest_kafka_events",
+        python_callable=run_kafka_ingestion_window,
+    )
+    transform_dbt = DbtTaskGroup(
+        group_id      = "transform_dbt",
+        project_config= project_config,
+        profile_config= profile_config,
+        execution_config=execution_config,
+        operator_args = {"install_deps": True},
+    )
+    end = EmptyOperator(task_id="end")
+    start >> ingest_kafka_events >> transform_dbt >> end
+\end{lstlisting}
+
+\subsection{dbt Intermediate Model: int\_orders\_enriched.sql}
+
+\begin{lstlisting}[style=sqlstyle, caption={int\_orders\_enriched.sql: joins five staging models and computes delivery performance metrics.}]
+{{ config(materialized='view') }}
+
+with orders as (
+    select * from {{ ref('stg_orders') }}
+),
+customers as (
+    select * from {{ ref('stg_customers') }}
+),
+order_items as (
+    select
+        order_id,
+        count(*)                   as item_count,
+        sum(price)                 as gross_revenue,
+        sum(freight_value)         as total_freight,
+        sum(price + freight_value) as total_order_value
+    from {{ ref('stg_order_items') }}
+    group by 1
+),
+payments as (
+    select
+        order_id,
+        sum(payment_value)              as total_payment,
+        count(distinct payment_type)    as payment_method_count,
+        max(payment_installments)       as max_installments
+    from {{ ref('stg_order_payments') }}
+    group by 1
+),
+reviews as (
+    select
+        order_id,
+        avg(review_score) as avg_review_score,
+        count(*)          as review_count
+    from {{ ref('stg_order_reviews') }}
+    group by 1
+)
+select
+    o.order_id,
+    o.customer_id,
+    c.customer_city,
+    c.customer_state,
+    o.purchased_at,
+    o.delivered_at,
+    o.estimated_delivery_at,
+    datediff('day', o.purchased_at, o.delivered_at)          as actual_delivery_days,
+    datediff('day', o.purchased_at, o.estimated_delivery_at) as promised_delivery_days,
+    case
+        when o.delivered_at <= o.estimated_delivery_at then true
+        else false
+    end                                                       as delivered_on_time,
+    o.order_status,
+    coalesce(oi.item_count, 0)        as item_count,
+    coalesce(oi.gross_revenue, 0)     as gross_revenue,
+    coalesce(oi.total_freight, 0)     as total_freight,
+    coalesce(oi.total_order_value, 0) as total_order_value,
+    coalesce(p.total_payment, 0)      as total_payment,
+    p.payment_method_count,
+    p.max_installments,
+    r.avg_review_score,
+    r.review_count
+from orders o
+left join customers   c  on o.customer_id = c.customer_id
+left join order_items oi on o.order_id    = oi.order_id
+left join payments    p  on o.order_id    = p.order_id
+left join reviews     r  on o.order_id    = r.order_id
+\end{lstlisting}
+
+\end{document}

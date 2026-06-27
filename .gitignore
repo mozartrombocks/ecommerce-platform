@@ -1,0 +1,14 @@
+.env
+.venv/
+data/
+*.pyc
+__pycache__/
+dbt/**/target/
+dbt/**/dbt_packages/
+dbt/**/logs/
+airflow/.astro/
+*.log
+airflow/.envairflow/.env
+airflow/.env
+!dbt/**/target/manifest.json
+!dbt/**/target/catalog.json

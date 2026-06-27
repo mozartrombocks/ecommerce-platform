@@ -1,0 +1,26 @@
+
+target/
+dbt_packages/
+logs/
+
+# Credentials
+.env
+airflow/.env
+
+# Python
+*.pyc
+__pycache__/
+.venv/
+
+# dbt
+dbt/**/target/
+!dbt/**/target/manifest.json
+!dbt/**/target/catalog.json
+dbt/**/dbt_packages/
+dbt/**/logs/
+
+# Airflow
+airflow/.astro/
+
+# Logs
+*.log
