@@ -299,7 +299,7 @@ make stream        # Start the Kafka producer
 
 ---
 
-## Resume Bullets
+## Summary
 
 > **E-Commerce Data Platform** | Python · Kafka · Airflow · Snowflake · dbt
 
